@@ -19,10 +19,20 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Run a fit through asimov (see gwaith.asimov). Core gwaith never imports asimov.
+asimov = [
+  "asimov",
+]
 dev = [
   "ruff>=0.1",
   "pytest>=8.0",
 ]
+
+# Found by asimov, which loads the module when a blueprint asks for
+# `strategy: {type: round-robin}`. A plain `pip install gwaith` is unaffected:
+# asimov loads this, and nothing in gwaith imports it.
+[project.entry-points."asimov.strategies"]
+round-robin = "gwaith.asimov:RoundRobinStrategy"
 
 [project.scripts]
 gwaith_subtract_signals = "tools.subtraction.subtract_signals:main"
