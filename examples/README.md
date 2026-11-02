@@ -67,3 +67,49 @@ This generates:
 - Slurm job scripts (`.sh` with `#SBATCH` headers)
 - a Snakemake `Snakefile`
 - HTCondor submit files (`.sub`)
+
+## Run the example through asimov
+
+gwaith can hand the scheduling, monitoring and retrying of a fit to
+[asimov](https://github.com/etive-io/asimov), instead of using the generated
+`run_workflow.sh`. This needs an asimov which has strategy plugins (the 0.9 series), and
+gwaith installed with it:
+
+```bash
+pip install -e ".[asimov]"
+cd examples/workflow
+./run_with_asimov.sh            # makes ./asimov_project, applies the fit and runs it to the end
+./run_with_asimov.sh my_project 4   # a different directory, and only 4 rounds
+```
+
+The script writes a blueprint like this and applies it:
+
+```yaml
+kind: analysis
+name: globalfit
+strategy:
+  type: round-robin
+  config-files:            # the same configuration files as for gwaith_build_global_fit_workflow
+    - /path/to/config_files/workflow.yaml
+    - /path/to/config_files/central.yaml
+    - ...
+  rounds: 12               # optional: replaces workflow.rounds
+  subject-prefix: fit-     # optional: the default is "<name>-", here "globalfit-"
+```
+
+asimov then holds the whole fit as analyses: one subject for each stream (`globalfit-central`,
+`globalfit-noise` and one for each component), and one analysis for each step, such as
+`globalfit-sine_low_band/fit-r003` or `globalfit-central/combined-residual-r003`, each
+with `needs:` on the steps which write what it reads. For the example that is 96 analyses.
+Each step runs in a directory of its own and reads what the steps it needs wrote.
+
+Useful commands, from inside the project:
+
+```bash
+asimov apply --dry-run -f globalfit.yaml   # what would be made, without making it
+asimov report status                       # where every analysis is
+asimov monitor --chain --until-idle        # run until nothing can make progress
+```
+
+Applying the same blueprint again changes nothing, and with a larger `rounds` it adds only the
+new rounds and a new pair of final steps for the new last round.
