@@ -21,7 +21,7 @@ dependencies = [
 [project.optional-dependencies]
 # Run a fit through asimov (see gwaith.asimov). Core gwaith never imports asimov.
 asimov = [
-  "asimov",
+  "asimov>=0.9",
 ]
 dev = [
   "ruff>=0.1",

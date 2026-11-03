@@ -76,7 +76,7 @@ gwaith can hand the scheduling, monitoring and retrying of a fit to
 gwaith installed with it:
 
 ```bash
-pip install -e ".[asimov]"
+pip install -e ".[asimov]"   # until asimov 0.9 is on PyPI: pip install "asimov @ git+https://github.com/etive-io/asimov" && pip install -e .
 cd examples/workflow
 ./run_with_asimov.sh            # makes ./asimov_project, applies the fit and runs it to the end
 ./run_with_asimov.sh my_project 4   # a different directory, and only 4 rounds
