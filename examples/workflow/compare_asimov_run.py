@@ -98,7 +98,9 @@ def pairs(workflow, group: str, bash_dir: Path, working: Path):
             continue
         label = f"{document['event']}/{document['name']}"
         rundir = working / document["event"] / document["name"]
-        for name, relative in document["outputs"].items():
+        for name, spec in document["outputs"].items():
+            # (An output is a file name, or {path, kind} for a step run by a gwaith pipeline.)
+            relative = spec["path"] if isinstance(spec, dict) else spec
             # (A step's outputs are files of the graph; the last steps' are in "final".)
             bash = Path(files[name].local_path) if name in files else bash_dir / "final" / relative
             yield f"{label}:{relative}", bash, rundir / relative
