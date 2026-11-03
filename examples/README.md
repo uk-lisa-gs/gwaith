@@ -95,6 +95,7 @@ strategy:
     - ...
   rounds: 12               # optional: replaces workflow.rounds
   subject-prefix: fit-     # optional: the default is "<name>-", here "globalfit-"
+  typed: true              # optional: see below
 ```
 
 asimov then holds the whole fit as analyses: one subject for each stream (`globalfit-central`,
@@ -102,6 +103,17 @@ asimov then holds the whole fit as analyses: one subject for each stream (`globa
 `globalfit-sine_low_band/fit-r003` or `globalfit-central/combined-residual-r003`, each
 with `needs:` on the steps which write what it reads. For the example that is 96 analyses.
 Each step runs in a directory of its own and reads what the steps it needs wrote.
+
+A step which runs one of gwaith's own tools uses the asimov pipeline for that tool
+(`gwaith-fit-sine`, `gwaith-fit-offset`, `gwaith-fit-sine-gaussian`, `gwaith-estimate-psd`,
+`gwaith-subtract-signals`, `gwaith-consolidate-params`, and `gwaith-copy` for the plain copy
+which starts each component's data). Each pipeline fixes the executable, so **the project does
+not have to enable asimov's `[pipelines.command]`** to run the fit; says what kinds of file its
+tool makes, so a step wired up wrongly is refused when it is built; and counts a step as
+complete only when the files it wrote can be read. The arguments still come from the blueprint,
+so this limits what can be run, not what a tool can be asked to do. A tool of your own, named
+in `executables:`, runs as a plain `command`, which the project must allow; `typed: false`
+does that for every step.
 
 Useful commands, from inside the project:
 
