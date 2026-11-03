@@ -3,6 +3,7 @@
 # and retrying, instead of gwaith's own run_workflow.sh.
 #
 # Needs gwaith installed with asimov:  pip install -e ".[asimov]"
+#   (until asimov 0.9 is released: pip install "asimov @ git+https://github.com/etive-io/asimov")
 #
 # Usage: run_with_asimov.sh [PROJECT_DIR] [ROUNDS]
 #
