@@ -499,15 +499,14 @@ def build_workflow_graph(
                 )
                 fit_node.uses.append(noise_input_uid)
 
-            likelihood_path = str(
-                round_dir / f"{round_tag}_{stream_uid}_likelihood.yaml"
-            )
+            # Each stream writes its round outputs to round_NNN/<stream>/.
+            stream_dir = round_dir / stream_uid
+            likelihood_path = str(stream_dir / "likelihood.yaml")
             stream_outputs: list[dict[str, Any]] = stream_cfg["outputs"]
             output_paths: dict[str, str] = {}
             for output_cfg in stream_outputs:
                 output_paths[output_cfg["id"]] = str(
-                    round_dir
-                    / f"{round_tag}_{stream_uid}_{output_cfg['id']}.{output_cfg['extension']}"
+                    stream_dir / f"{output_cfg['id']}.{output_cfg['extension']}"
                 )
 
             command = [stream_cfg["executable"], *_data_file_args(input_file)]
@@ -590,7 +589,7 @@ def build_workflow_graph(
             latest_params_by_stream[stream_uid] = likelihood_uid
 
         residual_uid = make_file_uid("central", round_index, "combined_residual")
-        residual_path = str(round_dir / f"{round_tag}_combined_residual.hdf")
+        residual_path = str(round_dir / "combined_residual.hdf")
         residual_node_uid = make_node_uid("central", round_index, "combined_residual")
         residual_node = GwaithNode(
             uid=residual_node_uid,
@@ -647,7 +646,7 @@ def build_workflow_graph(
         noise_node_uid: str | None = None
         if cfg["noise"]["enabled"]:
             noise_uid = make_file_uid("noise", round_index, "psd")
-            noise_path = str(round_dir / f"{round_tag}_noise.hdf")
+            noise_path = str(round_dir / "noise.hdf")
             noise_node_uid = make_node_uid("noise", round_index, "estimate_psd")
             noise_node = GwaithNode(
                 uid=noise_node_uid,
@@ -716,10 +715,7 @@ def build_workflow_graph(
                 prep_node.uses.extend(other_signal_uids)
 
                 next_data_uid = make_file_uid(stream_uid, round_index + 1, "input_data")
-                next_data_path = str(
-                    next_round_dir
-                    / f"{_round_tag(round_index + 1)}_{stream_uid}_input_data.hdf"
-                )
+                next_data_path = str(next_round_dir / stream_uid / "input_data.hdf")
 
                 if other_signal_uids:
                     prep_command = [
