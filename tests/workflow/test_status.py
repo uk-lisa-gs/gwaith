@@ -104,3 +104,61 @@ def test_sacct_parsing_keeps_state_word(monkeypatch):
     )
     (job,) = status.query_sacct("me", "now-1days")
     assert (job.job_id, job.state, job.workdir) == ("7", "CANCELLED", "/work")
+
+
+def test_markers_give_state_without_slurm(tmp_path):
+    scripts = _export(tmp_path)
+    Path(f"{scripts['mbhb_fit_round_000']}.done").touch()
+    Path(f"{scripts['combined_residual_round_000']}.running").touch()
+    Path(f"{scripts['noise_round_000']}.failed").write_text("2\n")
+    statuses, _ = node_statuses(tmp_path)
+    by_name = {s.name: s.state for s in statuses}
+    assert by_name["mbhb_fit_round_000"] == status.DONE
+    assert by_name["combined_residual_round_000"] == status.RUNNING
+    assert by_name["noise_round_000"] == status.FAILED
+    assert by_name["mbhb_fit_round_001"] == status.UNSUBMITTED
+
+
+def test_stale_running_marker_with_ended_slurm_job_is_failed(tmp_path):
+    scripts = _export(tmp_path)
+    Path(f"{scripts['mbhb_fit_round_000']}.running").touch()
+    history = [_job("8", "mbhb_fit_round_000", "TIMEOUT", tmp_path)]
+    statuses, _ = node_statuses(tmp_path, [], history)
+    assert {s.name: s.state for s in statuses}["mbhb_fit_round_000"] == status.FAILED
+
+
+def test_node_scripts_write_markers(tmp_path):
+    import subprocess
+
+    from gwaith.workflow.exporters.bash_exporter import _script_header
+
+    good, bad = tmp_path / "good.sh", tmp_path / "bad.sh"
+    good.write_text(_script_header() + "true\n")
+    bad.write_text(_script_header() + "false\n")
+    assert subprocess.run(["bash", str(good)]).returncode == 0
+    assert subprocess.run(["bash", str(bad)]).returncode != 0
+    assert Path(f"{good}.done").exists() and not Path(f"{good}.running").exists()
+    assert Path(f"{bad}.failed").read_text().strip() == "1"
+    assert not Path(f"{bad}.done").exists()
+
+
+def test_cli_uses_markers_by_default_and_slurm_on_request(tmp_path, monkeypatch, capsys):
+    from tools.workflow import workflow_status
+
+    scripts = _export(tmp_path)
+    Path(f"{scripts['mbhb_fit_round_000']}.done").touch()
+    calls = []
+    monkeypatch.setattr(workflow_status, "slurm_available", lambda: True)
+    monkeypatch.setattr(workflow_status, "query_squeue",
+                        lambda user: calls.append("squeue") or [
+                            _job("5", "noise_round_000", "PENDING", tmp_path)])
+    monkeypatch.setattr(workflow_status, "query_sacct",
+                        lambda user, since: calls.append("sacct") or [])
+
+    assert workflow_status.main([str(tmp_path)]) == 0
+    assert calls == []
+    assert "noise_round_000" not in capsys.readouterr().out
+
+    assert workflow_status.main([str(tmp_path), "--slurm"]) == 0
+    assert calls == ["squeue", "sacct"]
+    assert "noise_round_000" in capsys.readouterr().out

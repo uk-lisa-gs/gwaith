@@ -1,15 +1,19 @@
-"""Status of a bash-exported GWAITH workflow submitted to Slurm.
+"""Status of an exported GWAITH workflow.
 
-Each node script runs as one Slurm job named after the script (without
-``.sh``) and submitted from the workflow directory. A node is finished when
-``<script>.done`` exists. Otherwise its state comes from ``squeue`` (pending or
-running) or, for jobs that have left the queue, the latest matching ``sacct``
-record.
+Node scripts record their own state with markers next to the script:
+``<script>.running`` while running, then ``<script>.done`` or
+``<script>.failed``; nodes an exporter chose not to run have
+``<script>.skipped`` and are left out. These give the state whichever runner executed the node.
+With Slurm queries enabled, ``squeue`` adds pending and running jobs (matched by
+job name, which is the script name, and by workflow directory) and ``sacct``
+identifies jobs that ended without writing a marker, for example when killed
+at their time limit.
 """
 
 from __future__ import annotations
 
 import logging
+import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -94,8 +98,13 @@ def workflow_nodes(workflow_dir: Path) -> tuple[list[tuple[str, int | None, Path
     return nodes, rounds
 
 
+def slurm_available() -> bool:
+    """Return True if the Slurm query commands are on PATH."""
+    return shutil.which("squeue") is not None
+
+
 def _run(command: list[str]) -> str:
-    """Run a Slurm query command and return its output, or '' if unavailable."""
+    """Run a Slurm query command and return its output, or '' if it fails."""
     try:
         result = subprocess.run(command, capture_output=True, text=True, check=True)
     except (OSError, subprocess.CalledProcessError) as error:
@@ -141,22 +150,46 @@ def _same_dir(job: SlurmJob, workflow_dir: Path) -> bool:
 
 
 def node_statuses(
-    workflow_dir: Path, queued: list[SlurmJob], history: list[SlurmJob]
+    workflow_dir: Path,
+    queued: list[SlurmJob] | None = None,
+    history: list[SlurmJob] | None = None,
 ) -> tuple[list[NodeStatus], int]:
-    """Combine ``.done`` markers and Slurm records into node states."""
+    """Combine node markers and, if given, Slurm records into node states.
+
+    ``queued`` and ``history`` are ``None`` when Slurm is not in use; markers
+    alone then decide each state.
+    """
     nodes, rounds = workflow_nodes(workflow_dir)
+    use_slurm = queued is not None
     # Later records replace earlier ones, so each name maps to its latest job.
-    latest_history = {job.name: job for job in history if _same_dir(job, workflow_dir)}
-    in_queue = {job.name: job for job in queued if _same_dir(job, workflow_dir)}
+    latest_history = {
+        job.name: job for job in history or [] if _same_dir(job, workflow_dir)
+    }
+    in_queue = {job.name: job for job in queued or [] if _same_dir(job, workflow_dir)}
     statuses = []
     for name, round_index, script in nodes:
-        job = in_queue.get(name) or latest_history.get(name)
+        if Path(f"{script}.skipped").exists():
+            logger.debug("Node %s is excluded from this run", name)
+            continue
+        queued_job = in_queue.get(name)
+        past_job = latest_history.get(name)
+        job = queued_job or past_job
         if Path(f"{script}.done").exists():
             state = DONE
-        elif job is None:
-            state = UNSUBMITTED
+        elif Path(f"{script}.failed").exists():
+            state = FAILED
+        elif queued_job is not None:
+            state = _SLURM_STATES.get(queued_job.state, PENDING)
+        elif Path(f"{script}.running").exists():
+            # Under Slurm, a running marker with no queued job means the job
+            # was killed before it could record its result.
+            ended = use_slurm and past_job is not None
+            state = FAILED if ended and _SLURM_STATES.get(past_job.state) != DONE else RUNNING
+        elif past_job is not None:
+            state = _SLURM_STATES.get(past_job.state, FAILED)
         else:
-            state = _SLURM_STATES.get(job.state, FAILED)
+            state = UNSUBMITTED
+        logger.debug("Node %s: %s", name, state)
         statuses.append(NodeStatus(name, round_index, script, state, job))
     return statuses, rounds
 
