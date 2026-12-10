@@ -29,7 +29,7 @@ The repository is organized as follows:
 
 ## 4. Agent Contribution and Testing Protocol
 
-All code changes submitted by an agent must be rigorously tested before they can be accepted. The following two-step process is mandatory:
+All code changes submitted by an agent must be rigorously tested before they can be accepted. The following process is mandatory:
 
 1.  **Unit Tests:** All existing unit tests must pass. If new functionality is added, corresponding new unit tests must be created to cover the changes.
 
@@ -38,4 +38,8 @@ All code changes submitted by an agent must be rigorously tested before they can
     *   Build the example workflow using `gwaith_build_workflow`.
     *   Run the generated `run_workflow.sh` script.
 
-Only after both steps complete successfully can the code be submitted for review.
+3.  **asimov Path (when `src/gwaith/asimov/` or the workflow generator changed):** with `pip install -e ".[asimov]"`, run `pytest tests/asimov_plugin`, then `examples/workflow/run_with_asimov.sh` and compare it with the bash run:
+    `python examples/workflow/compare_asimov_run.py --bash-dir workflow_out --project <asimov project> --config-files examples/workflow/config_files/*.yaml`.
+    It must report no missing and no differing files. The fit tools are deterministic, so this holds exactly.
+
+Only after all of these complete successfully can the code be submitted for review.
