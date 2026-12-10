@@ -31,42 +31,43 @@ Use `example_data.h5` as workflow input and estimate PSD during the workflow.
 
 ## Build Workflow Scripts
 
-After generating `example_data.h5`, create workflow scripts with:
+From `examples/workflow/`, generate the example data (`bash generate_example_data.sh`) and
+build the workflow with:
 
 ```bash
-gwaith_build_workflow --config examples/workflow_config.yaml
+bash build_workflow.sh        # runs gwaith_build_global_fit_workflow on config_files/*.yaml
+bash workflow_out/run_workflow.sh
 ```
 
-This creates per-round bash files for:
+This writes, under `workflow_out/`, one directory per round with scripts for:
+- the signal fits (offset, sine bands, sine-Gaussian)
 - noise estimation
-- offset fit
-- sine fit
-- residual combination/subtraction
+- residual combination and subtraction
 
-It also creates final scripts for parameter consolidation and final noise
-estimation, plus a master runner script (`run_workflow.sh`) in the generated
-workflow directory.
+It also writes the final scripts for parameter consolidation and the final noise
+estimate, plus a master runner script (`run_workflow.sh`).
 
-## Universal Workflow Generator
+## Exporters
 
-Use the template-based workflow generator to emit scheduler-specific artifacts
-from a split YAML definition. The top-level workflow topology is in
-`workflow.yaml`; per-stream configs live under `streams/`:
+`gwaith_build_global_fit_workflow` writes the workflow with an exporter, chosen with
+`--exporter` or the `GWAITH_EXPORTER` environment variable:
 
-```bash
-gwaith_generate_universal_workflow \
-  --config examples/workflow.yaml \
-  --exporter slurm \
-  --output-dir examples/generated_workflow
-```
+- `bash` (the default): plain scripts and `run_workflow.sh`, as above.
+- `slurm`: Slurm job scripts with `#SBATCH` headers, configured by the `slurm` section of the
+  configuration.
 
-Replace `--exporter slurm` with `--exporter snakemake`, `--exporter pegasus`,
-or `--exporter all` to target a different scheduler.
+Other schedulers are not provided by gwaith itself: run the fit through asimov (next section),
+which supports HTCondor, Slurm and a local scheduler.
 
-This generates:
-- Slurm job scripts (`.sh` with `#SBATCH` headers)
-- a Snakemake `Snakefile`
-- HTCondor submit files (`.sub`)
+## Migrating to the asimov path
+
+Nothing changes for the bash workflow: it keeps working as it does today, and the asimov
+integration is optional (`pip install "gwaith[asimov]"`). The two paths use the same
+configuration files and produce the same files for the same steps (checked by
+`examples/workflow/compare_asimov_run.py`). To move a run to asimov, keep your
+`config_files/*.yaml`, list them under `strategy: config-files:` in a blueprint (see the
+next section), and use `asimov apply` and `asimov monitor` in place of `run_workflow.sh`.
+A converter and a deprecation timeline for the bash path have not been decided.
 
 ## Run the example through asimov
 
