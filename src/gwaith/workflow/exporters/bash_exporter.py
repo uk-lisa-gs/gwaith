@@ -114,8 +114,28 @@ def _round_tag(round_index: int) -> str:
     return _ROUND_TAG_TEMPLATE.format(round_index=int(round_index))
 
 
+_STATE_MARKERS = r"""# Node state markers, read by gwaith_status whichever runner executes this
+# script: <script>.running while it runs, then <script>.done on success or
+# <script>.failed (containing the exit code) on failure.
+_gwaith_marker="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+rm -f "${_gwaith_marker}.done" "${_gwaith_marker}.failed"
+date +%s > "${_gwaith_marker}.running"
+_gwaith_finish() {
+    local rc=$?
+    rm -f "${_gwaith_marker}.running"
+    if [[ $rc -eq 0 ]]; then
+        date +%s > "${_gwaith_marker}.done"
+    else
+        echo "$rc" > "${_gwaith_marker}.failed"
+    fi
+}
+trap _gwaith_finish EXIT
+
+"""
+
+
 def _script_header() -> str:
-    return "#!/usr/bin/env bash\nset -euo pipefail\n\n"
+    return "#!/usr/bin/env bash\nset -euo pipefail\n\n" + _STATE_MARKERS
 
 
 def _write_executable(path: Path, content: str) -> None:
@@ -201,14 +221,25 @@ class GwaithBashExporter(GwaithExporter):
         self, workflow_graph: GwaithWorkflow, workflow_dir: Path
     ) -> dict[str, str]:
         script_paths: dict[str, str] = {}
+        file_by_uid = _file_lookup(workflow_graph)
         for node in workflow_graph.nodes:
             if node.round_index is None:
                 script_dir = workflow_dir / "final" / "scripts"
             else:
                 script_dir = workflow_dir / _round_tag(node.round_index) / "scripts"
             script_path = script_dir / f"{_safe_name(node.name)}.sh"
+            # Create the directories the node writes into before running it.
+            output_dirs = sorted(
+                {
+                    str(Path(file_by_uid[uid].local_path).parent)
+                    for uid in node.produces
+                    if uid in file_by_uid
+                }
+            )
+            mkdir = _render_command(["mkdir", "-p", *output_dirs]) if output_dirs else ""
             _write_executable(
-                script_path, _script_header() + _render_command(node.command)
+                script_path,
+                _script_header() + mkdir + _render_command(node.command),
             )
             script_paths[node.uid] = str(script_path)
         return script_paths
@@ -282,6 +313,11 @@ class GwaithBashExporter(GwaithExporter):
 
         with open(state_file_path, "w", encoding="utf-8") as state_f:
             for entry in workflow_graph.round_entries:
+                # The initial noise estimate runs before the round's fits.
+                if entry.get("initial_noise_node"):
+                    node_uid = entry["initial_noise_node"]
+                    rel_path = Path(node_scripts[node_uid]).relative_to(workflow_dir)
+                    state_f.write(f"{node_uid}\tRETRY\t{max_retries}\t{rel_path}\n")
                 for node_uid in entry["fit_nodes"]:
                     rel_path = Path(node_scripts[node_uid]).relative_to(workflow_dir)
                     state_f.write(f"{node_uid}\tRETRY\t{max_retries}\t{rel_path}\n")

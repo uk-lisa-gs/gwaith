@@ -312,3 +312,35 @@ class TestScheduler:
 
     def test_nothing_asked_is_nothing_requested(self):
         assert scheduler_request({}) == {}
+
+
+def test_initial_noise_estimate_and_hand_off(tmp_path):
+    """The optional noise estimate before round 0 (``noise.initial``) and the hand-off of the
+    latest estimate to the signal fits (``noise.signal-arg``) are steps of the strategy too."""
+    extra = tmp_path / "noise_handoff.yaml"
+    extra.write_text("noise:\n  initial: true\n  signal-arg: --noise-file\n")
+    spec = blueprint(rounds=3)
+    spec["strategy"]["config-files"].append(str(extra))
+    found = analyses(expand_plugin_strategy(spec))
+
+    initial = found[f"{GROUP}-noise/initial-estimate-psd-r000"]
+    assert initial["needs"] == []
+    assert initial["pipeline"] == "gwaith-estimate-psd"
+
+    def noise_file(name):
+        command = words(found[name])
+        return command[command.index("--noise-file") + 1]
+
+    # Round 0 fits use the initial estimate, and every later round the previous round's.
+    first = f"{GROUP}-sine_gaussian/fit-r000"
+    assert f"{GROUP}-noise/initial-estimate-psd-r000" in found[first]["needs"]
+    assert noise_file(first) == "{inputs.file_noise_r000_initial_psd}"
+    later = f"{GROUP}-sine_gaussian/fit-r001"
+    assert f"{GROUP}-noise/estimate-psd-r000" in found[later]["needs"]
+    assert noise_file(later) == "{inputs.file_noise_r000_psd}"
+
+    graph = {
+        name: {n for n in doc["needs"]} for name, doc in found.items()
+    }
+    assert all(need in graph for needs in graph.values() for need in needs)
+    list(TopologicalSorter(graph).static_order())  # raises CycleError if there is a cycle
